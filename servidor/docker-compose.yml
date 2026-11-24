@@ -1,0 +1,38 @@
+# Bot pessoal ao lado da Evolution API.
+#   docker compose up -d --build                    só o bot (você já tem um proxy com HTTPS: aponte para bot:8787)
+#   docker compose --profile https up -d --build    bot + Caddy com HTTPS automático no DOMINIO do .env
+#
+# A Evolution precisa enxergar o bot pela rede do Docker: ponha em REDE_EVOLUTION o nome da rede onde ela roda
+# (docker network ls). Se a Evolution estiver em outra máquina, use o endereço público em WEBHOOK_INTERNO.
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - dados:/dados
+    networks: [evolution, interna]
+    ports:
+      - "127.0.0.1:8787:8787"   # só a própria VPS; a internet entra pelo proxy HTTPS
+
+  caddy:
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMINIO: ${DOMINIO:-}
+    command: caddy reverse-proxy --from ${DOMINIO:-localhost} --to bot:8787
+    volumes:
+      - caddy:/data
+    networks: [interna]
+
+volumes:
+  dados:
+  caddy:
+
+networks:
+  interna:
+  evolution:
+    external: true
+    name: ${REDE_EVOLUTION:-evolution_default}

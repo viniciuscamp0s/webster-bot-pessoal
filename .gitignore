@@ -1,0 +1,7 @@
+node_modules/
+.env
+*.tmp
+.claude/
+pedidos/
+publicar.local.json
+pc/rodar-escondido.vbs

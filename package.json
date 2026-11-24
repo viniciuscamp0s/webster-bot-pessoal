@@ -1,0 +1,14 @@
+{
+  "name": "webster-bot-pessoal",
+  "version": "1.0.0",
+  "description": "Webster Bot Pessoal: escreva /webster em qualquer conversa ou grupo do seu WhatsApp e o seu agente de IA lê o contexto, entende e executa.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "varredura": "node ferramentas/varredura.mjs",
+    "servidor": "node servidor/src/index.mjs",
+    "leitor": "node pc/leitor.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
