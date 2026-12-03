@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lerEnv, nomeSeguro, nomeDoArquivo, pedidoMd, promptDaSessao, destinoDaResposta, avisosDoEstado, estadoParaOServidor } from '../pc/leitor.mjs';
+import { lerEnv, nomeSeguro, nomeDoArquivo, pedidoMd, promptDaSessao, destinoDaResposta, avisosDoEstado, estadoParaOServidor, perguntaDaEtapa } from '../pc/leitor.mjs';
 import { argumentosDoClaude, citar } from '../pc/agente/claude.mjs';
 
 test('lerEnv tira aspas e ignora comentário', () => {
@@ -55,6 +55,18 @@ test('avisos: entendimento, pergunta e entrega saem uma vez cada; sessão muda s
   assert.match(mudo[0].texto, /não deu sinal em 15 min/);
   const parado = avisosDoEstado({ codigo: 'K7Q2', st: { estado: 'executando', atualizadoEm: '2026-01-10T09:00:00Z' }, meta: {}, enviados: {}, agora, prazoMin: 120 });
   assert.match(parado[0].texto, /sem atualização desde/);
+});
+
+test('pergunta chega ao dono em qualquer formato gravado, e parada sem pergunta não fica muda', () => {
+  assert.equal(perguntaDaEtapa({ pergunta: '15h?' }), '15h?');
+  assert.equal(perguntaDaEtapa({ perguntaAoDono: '16h?' }), '16h?');
+  assert.equal(perguntaDaEtapa({ perguntaAoDono: { pergunta: 'Posso?', recorte: 'linha 3' } }), 'Posso?\n\nTrecho: linha 3');
+  assert.equal(perguntaDaEtapa({ pergunta: '  ', perguntaAoDono: {} }), null);
+  assert.equal(perguntaDaEtapa({ pergunta: 'x'.repeat(5000) }).length, 1800);
+  const a = avisosDoEstado({ codigo: 'K7Q2', st: { estado: 'esperando-voce', perguntaAoDono: { pergunta: 'Posso?' } }, meta: {}, enviados: {} });
+  assert.match(a[0].texto, /pergunta: Posso\?/);
+  const b = avisosDoEstado({ codigo: 'K7Q2', st: { estado: 'esperando-voce', motivo: 'falta acesso' }, meta: {}, enviados: {} });
+  assert.match(b[0].texto, /parou sem conseguir seguir \(falta acesso\)/);
 });
 
 test('estado para o /webster status', () => {

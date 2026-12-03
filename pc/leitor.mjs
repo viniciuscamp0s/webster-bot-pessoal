@@ -111,6 +111,24 @@ export function destinoDaResposta(texto, abertos) {
 }
 
 /**
+ * A pergunta que a sessão gravou para o dono, onde quer que ela a tenha posto: `pergunta` (o formato pedido),
+ * `perguntaAoDono` em texto ou `perguntaAoDono: { pergunta, recorte }`. Nulo se não há pergunta legível.
+ * Erro corrigido: a sessão gravou em perguntaAoDono, o aviso só lia `pergunta` e a pergunta nunca chegou ao dono.
+ */
+export function perguntaDaEtapa(st) {
+  const cheio = (v) => typeof v === 'string' && v.trim() !== '';
+  let texto = null;
+  if (cheio(st?.pergunta)) texto = st.pergunta;
+  else if (cheio(st?.perguntaAoDono)) texto = st.perguntaAoDono;
+  else if (cheio(st?.perguntaAoDono?.pergunta)) {
+    const { pergunta, recorte } = st.perguntaAoDono;
+    texto = cheio(recorte) ? `${pergunta}\n\nTrecho: ${recorte}` : pergunta;
+  }
+  if (!texto) return null;
+  return texto.length > 1800 ? `${texto.slice(0, 1799)}…` : texto;
+}
+
+/**
  * O que repassar ao dono a partir do estado.json de um pedido. Cada aviso sai uma vez (chave em `enviados`).
  * st: o estado gravado pela sessão; meta: { abertoEm }.
  */
@@ -119,8 +137,13 @@ export function avisosDoEstado({ codigo, st, meta, enviados, agora = Date.now(),
   const marca = (chave, texto) => { if (!enviados[chave]) out.push({ chave, texto }); };
   if (!st) return out;
   if (st.entendimento) marca(`entendimento:${hash(st.entendimento)}`, `🌐 #${codigo} · ${st.entendimento}${st.previsao ? `\nPrevisão: ${st.previsao}` : ''}`);
-  if (st.estado === 'esperando-voce' && st.pergunta) {
-    marca(`pergunta:${hash(st.pergunta)}`, `🌐 #${codigo} · pergunta: ${st.pergunta}\nResponda aqui com ${atalho} #${codigo} <sua resposta> (ou ${atalho} aprovar ${codigo} / ${atalho} negar ${codigo}).`);
+  if (st.estado === 'esperando-voce') {
+    const pergunta = perguntaDaEtapa(st);
+    if (pergunta) {
+      marca(`pergunta:${hash(pergunta)}`, `🌐 #${codigo} · pergunta: ${pergunta}\nResponda aqui com ${atalho} #${codigo} <sua resposta> (ou ${atalho} aprovar ${codigo} / ${atalho} negar ${codigo}).`);
+    } else { // parada sem pergunta legível nunca fica muda
+      marca(`parada:${st.atualizadoEm ?? ''}`, `🌐 #${codigo} parou sem conseguir seguir${st.motivo ? ` (${String(st.motivo).slice(0, 120)})` : ''}. Responda ${atalho} #${codigo} <instrução> para retomar, ou ${atalho} cancelar ${codigo}.`);
+    }
   }
   if (st.estado === 'entregue' && st.mensagemAoDono) marca(`entrega:${hash(st.mensagemAoDono)}`, `🌐 #${codigo} · ${st.mensagemAoDono}`);
   if (st.estado === 'falhou') marca(`falha:${hash(st.mensagemAoDono ?? st.motivo ?? '')}`, `🌐 #${codigo} não pôde ser concluído: ${st.mensagemAoDono || st.motivo || 'sem detalhe'}. Para tentar de novo: ${atalho} #${codigo} tente de novo.`);
@@ -357,7 +380,8 @@ export async function rodada({ check = false } = {}) {
       if (x.meta.cancelado) x.meta.avisos = { ...(x.meta.avisos ?? {}), cancelado: true };
       gravarJson(path.join(x.pasta, 'meta.json'), x.meta);
       if (Date.now() - Date.parse(x.meta.criadoEm ?? 0) < 7 * 86_400_000) {
-        estados.push({ codigo: x.codigo, estado: estadoParaOServidor(x.st, x.meta), ...(x.st?.resumo ? { resumo: String(x.st.resumo).slice(0, 300) } : {}) });
+        const resumo = (x.st?.estado === 'esperando-voce' ? perguntaDaEtapa(x.st) : null) ?? x.st?.resumo;
+        estados.push({ codigo: x.codigo, estado: estadoParaOServidor(x.st, x.meta), ...(resumo ? { resumo: String(resumo).slice(0, 300) } : {}) });
       }
     }
     if (confirmar.length || estados.length) await api(env, 'POST', '/pc/pedidos', { confirmar, estados: estados.slice(-100) });
