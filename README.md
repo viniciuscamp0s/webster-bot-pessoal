@@ -26,7 +26,7 @@ Bot (no fim):                      🌐 #K7Q2 · Pronto: making-of.mp4 na pasta 
 - **Lê o contexto certo:** as 5 últimas mensagens, até 20 se precisar; responder (citar) uma mensagem com `/webster`
   põe o foco nela; mensagem encaminhada também vale.
 - **Fotos, vídeos, documentos e áudios** das mensagens são baixados para a pasta do pedido. Áudio seu logo antes do
-  `/webster` é a instrução; áudio de outra pessoa é contexto. Transcrição grátis (Whisper no seu PC ou Groq gratuito).
+  `/webster` é a instrução; áudio de outra pessoa é contexto. Transcrição grátis (Groq gratuito, em segundos, com o Whisper no seu PC de reserva; ou só no PC).
 - **Conversa de ida e volta:** `/webster status` lista os pedidos; `/webster #K7Q2 pode ser às 16h` responde a uma
   pergunta; `/webster aprovar K7Q2`, `/webster negar K7Q2` e `/webster cancelar K7Q2`.
 - **Você nunca fica sem saber:** todo pedido tem resposta, inclusive quando algo falha (PC desligado, arquivo que não
@@ -105,7 +105,7 @@ WhatsApp pessoal ──(Evolution, só leitura)──► servidor do bot (VPS, s
 | `servidor/src/provedor/evolution.mjs` | a única peça que conhece a Evolution (troque para outro provedor) |
 | `pc/leitor.mjs` | o leitor do PC |
 | `pc/agente/claude.mjs` | como a sessão do agente abre (troque para outro agente) |
-| `pc/transcricao.mjs` | transcrição de áudio (Whisper local ou Groq gratuito) |
+| `pc/transcricao.mjs` | transcrição de áudio (Groq gratuito ou Whisper local) |
 | `pc/triagem.md` | as regras que a sessão segue em todo pedido (edite à vontade) |
 | `test/` | `npm test` |
 

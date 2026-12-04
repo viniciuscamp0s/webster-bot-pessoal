@@ -11,6 +11,7 @@ import { processarEvento } from '../servidor/src/entrada.mjs';
 import { pedidosParaOPc, gravarDoPc, limpar } from '../servidor/src/pedidos.mjs';
 import { lerConfig, validarConfig } from '../servidor/src/config.mjs';
 import { criarApp } from '../servidor/src/index.mjs';
+import { rodada } from '../servidor/src/vigia.mjs';
 
 // Números fictícios, montados por partes
 const tel = (fim) => `5500${fim}`;
@@ -278,4 +279,27 @@ test('mídia: URL fora do WhatsApp é descartada (sem SSRF pela Evolution)', () 
   assert.equal(urlSegura({ url: 'http://metadata.internal/x', directPath: '/v/t62', mediaKey: 'k' }).url, undefined);
   assert.equal(urlSegura({ url: 'https://whatsapp.net.evil.example/x' }).url, undefined);
   assert.equal(urlSegura({ url: 'https://mmg.whatsapp.net/v/t62' }).url, 'https://mmg.whatsapp.net/v/t62');
+});
+
+test('pedido na fila: PC parado avisa em 5 min; PC buscando (ocupado) só avisa em 30, com outro texto', async () => {
+  const a = ambiente();
+  try {
+    const t0 = a.relogio.t;
+    const iso = (min) => new Date(t0 + min * 60_000).toISOString();
+    const pedido = (codigo) => ({ codigo, tipo: 'pedido', estado: 'pendente', criadoEm: iso(0), atualizadoEm: iso(0), mensagens: [] });
+    const rodar = async (min, buscouEm) => {
+      a.relogio.t = t0 + min * 60_000;
+      await a.armazem.mudarEstado((e) => { e.conexao.pcBuscouEm = buscouEm; });
+      await rodada(a.deps, { processarFila: async () => {} });
+    };
+    await a.armazem.mudarEstado((e) => { e.pedidos.push(pedido('K7Q2')); });
+    await rodar(6, iso(5.5));
+    assert.equal(a.enviados.length, 0);
+    await rodar(31, iso(30.5));
+    assert.equal(a.enviados.length, 1);
+    assert.match(a.enviados[0], /PC está ligado/);
+    await a.armazem.mudarEstado((e) => { e.pedidos = [pedido('M3N4')]; });
+    await rodar(6, iso(0));
+    assert.match(a.enviados[1], /desligado ou dormindo/);
+  } finally { a.limpar(); }
 });

@@ -167,6 +167,26 @@ export function estadoParaOServidor(st, meta) {
   return ['triagem', 'executando', 'esperando-voce', 'entregue', 'falhou'].includes(st.estado) ? st.estado : 'executando';
 }
 
+export function processoVivo(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; }
+}
+
+/**
+ * Trava ocupada = gravada há menos de 20 min por um processo que ainda vive (e não é este).
+ * Erro corrigido: uma rodada morreu sem apagar a trava e os pedidos ficaram parados até ela vencer.
+ * O prazo fica só para a rodada viva e travada.
+ */
+export function travaOcupada(arq, agora = Date.now(), vivo = processoVivo) {
+  let st, conteudo;
+  try { st = fs.statSync(arq); conteudo = fs.readFileSync(arq, 'utf8').trim(); } catch { return false; }
+  const idade = agora - st.mtimeMs;
+  if (idade >= 20 * 60_000) return false;
+  if (!conteudo) return idade < 60_000; // outra rodada acabou de criar e ainda não escreveu
+  const pid = Number(conteudo);
+  return pid !== process.pid && vivo(pid);
+}
+
 // ---------------------------------------------------------------- efeitos
 
 function ambiente() {
@@ -318,16 +338,14 @@ function pedidosLocais(env) {
 function travar(env) {
   fs.mkdirSync(env.PASTA_PEDIDOS, { recursive: true });
   const arq = path.join(env.PASTA_PEDIDOS, '.leitor.lock');
+  const eu = String(process.pid);
   try {
-    const fd = fs.openSync(arq, 'wx');
-    fs.writeSync(fd, String(Date.now()));
-    fs.closeSync(fd);
+    fs.writeFileSync(arq, eu, { flag: 'wx' });
   } catch {
-    const desde = Number(fs.readFileSync(arq, 'utf8')) || 0;
-    if (Date.now() - desde < 10 * 60_000) return null;
-    fs.writeFileSync(arq, String(Date.now()));
+    if (travaOcupada(arq)) return null;
+    fs.writeFileSync(arq, eu);
   }
-  return () => { try { fs.unlinkSync(arq); } catch { /* já foi */ } };
+  return () => { try { if (fs.readFileSync(arq, 'utf8') === eu) fs.unlinkSync(arq); } catch { /* já foi */ } };
 }
 
 export async function rodada({ check = false } = {}) {
@@ -335,12 +353,17 @@ export async function rodada({ check = false } = {}) {
   if (!env.BOT_URL || !env.SEGREDO_PC) throw new Error('pc/.env sem BOT_URL ou SEGREDO_PC');
   const soltar = check ? () => {} : travar(env);
   if (!soltar) return;
+  let sinal = null;
   try {
     const { data } = await api(env, 'GET', '/pc/pedidos');
     const locais = pedidosLocais(env);
     const abertos = new Set(locais.filter((x) => !x.meta.cancelado && !FINAIS.has(x.st?.estado ?? '')).map((x) => x.codigo));
     const todosLocais = new Set(locais.map((x) => x.codigo));
     if (check) { console.log(`pedidos na fila: ${data.pedidos.length}; abertos no PC: ${abertos.size}; WhatsApp: ${data.conexao.estado}`); return; }
+    // Sinal de vida: enquanto a rodada trabalha (download, transcrição), o servidor continua vendo o PC buscar a cada
+    // minuto e não avisa o dono de que o PC está desligado. O GET só marca a hora; o que vier nele fica para depois.
+    sinal = setInterval(() => { api(env, 'GET', '/pc/pedidos').catch(() => {}); }, 60_000);
+    sinal.unref?.();
     const confirmar = [];
 
     for (const p of data.pedidos) {
@@ -397,6 +420,7 @@ export async function rodada({ check = false } = {}) {
       }
     }
   } finally {
+    if (sinal) clearInterval(sinal);
     soltar();
   }
 }

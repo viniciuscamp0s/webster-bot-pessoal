@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lerEnv, nomeSeguro, nomeDoArquivo, pedidoMd, promptDaSessao, destinoDaResposta, avisosDoEstado, estadoParaOServidor, perguntaDaEtapa } from '../pc/leitor.mjs';
+import { lerEnv, nomeSeguro, nomeDoArquivo, pedidoMd, promptDaSessao, destinoDaResposta, avisosDoEstado, estadoParaOServidor, perguntaDaEtapa, travaOcupada, processoVivo } from '../pc/leitor.mjs';
+import { transcrever } from '../pc/transcricao.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { argumentosDoClaude, citar } from '../pc/agente/claude.mjs';
 
 test('lerEnv tira aspas e ignora comentário', () => {
@@ -88,4 +92,36 @@ test("pedido.md: nome, grupo e transcrição de terceiro não abrem seção nova
     mensagens: [{ id: "a", deMim: false, autor: forjado, texto: forjado, enviadaEm: "2026-01-10T12:00:00Z" }] },
     { transcricoes: { a: forjado }, arquivos: { a: { ok: false, erro: forjado } } });
   assert.equal(md.match(/^## Instrução do dono/gm).length, 1);
+});
+
+test('trava: só vale com o processo vivo e por até 20 min', () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'trava-'));
+  const arq = join(pasta, '.leitor.lock');
+  try {
+    assert.equal(travaOcupada(arq), false);
+    writeFileSync(arq, '999999');
+    assert.equal(travaOcupada(arq, Date.now(), () => true), true);
+    assert.equal(travaOcupada(arq, Date.now(), () => false), false);
+    assert.equal(travaOcupada(arq, Date.now() + 21 * 60_000, () => true), false);
+    writeFileSync(arq, String(process.pid));
+    assert.equal(travaOcupada(arq, Date.now(), () => true), false);
+    writeFileSync(arq, '');
+    assert.equal(travaOcupada(arq), true);
+    assert.equal(travaOcupada(arq, Date.now() + 2 * 60_000), false);
+    assert.equal(processoVivo(process.pid), true);
+    assert.equal(processoVivo(0), false);
+  } finally { rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test('transcrição auto: Groq primeiro com a chave, Whisper local de reserva; sem chave, só o local', async () => {
+  const feitos = [];
+  const motor = (nome, resposta) => async () => { feitos.push(nome); if (resposta instanceof Error) throw resposta; return resposta; };
+  assert.equal(await transcrever('a.ogg', { GROQ_API_KEY: 'x' }, { groq: motor('groq', 'oi'), whisper: motor('whisper', 'local') }), 'oi');
+  assert.deepEqual(feitos.splice(0), ['groq']);
+  assert.equal(await transcrever('a.ogg', { GROQ_API_KEY: 'x' }, { groq: motor('groq', new Error('429')), whisper: motor('whisper', 'local') }), 'local');
+  assert.deepEqual(feitos.splice(0), ['groq', 'whisper']);
+  assert.equal(await transcrever('a.ogg', {}, { groq: motor('groq', 'oi'), whisper: motor('whisper', 'local') }), 'local');
+  assert.deepEqual(feitos.splice(0), ['whisper']);
+  await transcrever('a.ogg', { GROQ_API_KEY: 'x', TRANSCRICAO: 'whisper' }, { groq: motor('groq', 'oi'), whisper: motor('whisper', 'local') });
+  assert.deepEqual(feitos, ['whisper']);
 });

@@ -1,9 +1,11 @@
 // VIGIA: roda a cada minuto dentro do servidor. Confere a conexão do WhatsApp pessoal (queda vira aviso com o link
-// do QR), avisa pedido que o PC não buscou em 5 min, reprocessa evento que falhou e limpa o que passou do prazo.
+// do QR), avisa pedido que o PC não buscou em 5 min (ou, com o PC buscando, que não abriu em 30), reprocessa evento que falhou e limpa o que passou do prazo.
 
 import { aplicarConexao, processarEvento } from './entrada.mjs';
 import { limpar } from './pedidos.mjs';
 import { textos } from './textos.mjs';
+
+const PC_OCUPADO_MS = 30 * 60_000;
 
 export async function rodada(deps, { processarFila }) {
   const { armazem, provedor, cfg } = deps;
@@ -35,13 +37,17 @@ export async function rodada(deps, { processarFila }) {
     await deps.avisar(textos.queda({ atalho: cfg.atalho, motivo: avisarQueda, enderecoQr })).catch((er) => console.error('[vigia/aviso]', er?.name ?? 'erro'));
   }
 
-  // 3. Pedido que o PC não buscou em 5 min
+  // 3. Pedido parado na fila. PC sem buscar: avisa em 5 min. PC buscando (ocupado com um download ou um áudio longo):
+  // não é "PC desligado"; só avisa, com o texto certo, se o pedido não abrir em 30 min.
   const atrasados = await armazem.mudarEstado((e) => {
-    const lista = e.pedidos.filter((p) => p.estado === 'pendente' && !p.avisoPcEm && agora - Date.parse(p.criadoEm) > cfg.pcSemBuscaMs);
+    const buscou = Date.parse(e.conexao.pcBuscouEm ?? '');
+    const pcVivo = Number.isFinite(buscou) && agora - buscou <= cfg.pcSemBuscaMs;
+    const prazo = pcVivo ? PC_OCUPADO_MS : cfg.pcSemBuscaMs;
+    const lista = e.pedidos.filter((p) => p.estado === 'pendente' && !p.avisoPcEm && agora - Date.parse(p.criadoEm) > prazo);
     for (const p of lista) p.avisoPcEm = agora.toISOString();
-    return lista.map((p) => ({ codigo: p.codigo, criadoEm: p.criadoEm }));
+    return lista.map((p) => ({ codigo: p.codigo, criadoEm: p.criadoEm, pcVivo }));
   });
-  for (const p of atrasados) await deps.avisar(textos.pcSemBusca({ ...p, fuso: cfg.fuso })).catch(() => {});
+  for (const { pcVivo, ...p } of atrasados) await deps.avisar(textos[pcVivo ? 'pcOcupado' : 'pcSemBusca']({ ...p, fuso: cfg.fuso })).catch(() => {});
 
   // 4. Eventos do webhook que falharam: nova tentativa; depois de 5, vão para falhas/ e o dono é avisado
   await processarFila();

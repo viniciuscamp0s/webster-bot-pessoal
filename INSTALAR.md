@@ -103,8 +103,9 @@ cp pc/.env.example pc/.env
 - `AGENTE`: `orca` se ela usa o Orca; senão deixe vazio (abre num terminal).
 - `AGENTE_PERMISSOES`: explique as opções (vazio = o Claude pergunta antes de agir; `acceptEdits`; `bypassPermissions` =
   autonomia total, por conta dela) e grave a escolha.
-- Transcrição: se tiver Python, ofereça `pip install openai-whisper` (precisa do ffmpeg); senão, uma chave gratuita da
-  Groq (console.groq.com) em `GROQ_API_KEY`, ou `TRANSCRICAO=nenhuma`.
+- Transcrição: ofereça uma chave gratuita da Groq (console.groq.com) em `GROQ_API_KEY` (segundos por áudio; o áudio
+  vai para a Groq) e, se tiver Python, `pip install openai-whisper` (precisa do ffmpeg) de reserva. Quem não quer o
+  áudio fora do PC usa `TRANSCRICAO=whisper`; sem transcrição, `TRANSCRICAO=nenhuma`.
 
 Teste: `node pc/leitor.mjs --check` deve mostrar `WhatsApp: open`.
 

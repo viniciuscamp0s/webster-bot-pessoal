@@ -17,6 +17,9 @@ export const textos = {
   volta: ({ atalho, agora, fuso }) => `🌐 WhatsApp pessoal reconectado ao ${atalho} às ${hora(agora, fuso)}.`,
   numeroErrado: ({ atalho, enderecoQr }) =>
     `🌐 O aparelho conectado ao ${atalho} não é o seu número autorizado e foi desconectado. Abra ${enderecoQr} e conecte o aparelho certo.`,
+  pcOcupado: ({ codigo, criadoEm, fuso }) =>
+    `🌐 O pedido #${codigo} está na fila desde ${hora(criadoEm, fuso)}: o seu PC está ligado, mas ainda não conseguiu abri-lo. Veja o leitor.log na pasta dos pedidos.`,
+
   pcSemBusca: ({ codigo, criadoEm, fuso }) =>
     `🌐 O pedido #${codigo} ainda não foi buscado pelo seu PC (desde ${hora(criadoEm, fuso)}). Ele deve estar desligado ou dormindo; o pedido sai quando ele voltar.`,
   eventoPerdido: () => '🌐 Uma mensagem do WhatsApp não pôde ser processada pelo bot depois de 5 tentativas. Se você mandou um pedido e não recebeu o "Recebi", mande de novo.',
